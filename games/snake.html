@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>뱀 게임</title>
+<style>
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #1b1d2a;
+    color: #eee;
+    font-family: "Segoe UI", sans-serif;
+  }
+  canvas {
+    background: #0f111a;
+    border-radius: 8px;
+    box-shadow: 0 0 24px rgba(0,0,0,.5);
+    max-width: 100%;
+    touch-action: none;
+  }
+  p { color: #999; font-size: 14px; }
+  header {
+    width: 400px; max-width: 100%;
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  header a { color: #aaa; text-decoration: none; font-size: 15px; }
+  header a:hover { color: #fff; }
+  header h1 { margin: 0; font-size: 20px; }
+</style>
+</head>
+<body>
+<header><a href="../index.html">← 메뉴</a><h1>🐍 뱀 게임</h1><span style="width:52px"></span></header>
+<canvas id="game" width="400" height="430"></canvas>
+<p>방향키/WASD 또는 스와이프로 이동 · 스페이스/클릭으로 시작 · P 일시정지</p>
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const GRID = 20, CELL = 20, TOP = 30; // 위 30px는 점수판
+const W = canvas.width;
+
+let snake, dir, queue, food, score, best, speed, eaten, state, timer;
+
+try { best = Number(localStorage.getItem("best_snake")) || 0; } catch (e) { best = 0; }
+
+function placeFood() {
+  do {
+    food = { x: Math.floor(Math.random() * GRID), y: Math.floor(Math.random() * GRID) };
+  } while (snake.some(s => s.x === food.x && s.y === food.y));
+}
+
+function newGame() {
+  snake = [{ x: 9, y: 10 }, { x: 8, y: 10 }, { x: 7, y: 10 }];
+  dir = { x: 1, y: 0 };
+  queue = [];
+  score = 0; eaten = 0; speed = 130;
+  placeFood();
+  state = "ready";
+  draw();
+}
+
+function start() {
+  state = "playing";
+  tick();
+}
+
+function tick() {
+  clearTimeout(timer);
+  if (state !== "playing") return;
+  step();
+  draw();
+  if (state === "playing") timer = setTimeout(tick, speed);
+}
+
+function step() {
+  // 입력은 한 틱에 하나씩만 처리 (빠른 연타로 180도 도는 것 방지)
+  if (queue.length) dir = queue.shift();
+
+  const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+  const ate = head.x === food.x && head.y === food.y;
+  const body = ate ? snake : snake.slice(0, -1); // 안 먹으면 꼬리가 비켜나므로 제외
+
+  if (head.x < 0 || head.x >= GRID || head.y < 0 || head.y >= GRID ||
+      body.some(s => s.x === head.x && s.y === head.y)) {
+    state = "over";
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem("best_snake", best); } catch (e) {}
+    }
+    return;
+  }
+
+  snake.unshift(head);
+  if (ate) {
+    score += 10;
+    eaten++;
+    if (eaten % 5 === 0) speed = Math.max(55, speed - 12);
+    if (snake.length === GRID * GRID) { state = "over"; return; }
+    placeFood();
+  } else {
+    snake.pop();
+  }
+}
+
+function turn(x, y) {
+  const last = queue.length ? queue[queue.length - 1] : dir;
+  if (last.x === -x && last.y === -y) return; // 반대 방향 금지
+  if (last.x === x && last.y === y) return;
+  if (queue.length < 3) queue.push({ x, y });
+  if (state === "ready") start();
+}
+
+function action() {
+  if (state === "ready") start();
+  else if (state === "over") { newGame(); start(); }
+}
+
+const KEYMAP = {
+  ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+  w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0],
+  W: [0, -1], S: [0, 1], A: [-1, 0], D: [1, 0],
+};
+document.addEventListener("keydown", e => {
+  if (KEYMAP[e.key]) {
+    e.preventDefault();
+    if (state === "playing" || state === "ready") turn(...KEYMAP[e.key]);
+  } else if (e.code === "Space") {
+    e.preventDefault();
+    action();
+  } else if (e.key === "p" || e.key === "P") {
+    if (state === "playing") { state = "paused"; clearTimeout(timer); draw(); }
+    else if (state === "paused") { state = "playing"; tick(); }
+  }
+});
+canvas.addEventListener("click", action);
+
+// 스와이프
+let touchStart = null;
+canvas.addEventListener("touchstart", e => {
+  touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: true });
+canvas.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+canvas.addEventListener("touchend", e => {
+  if (!touchStart) return;
+  const dx = e.changedTouches[0].clientX - touchStart.x;
+  const dy = e.changedTouches[0].clientY - touchStart.y;
+  touchStart = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 20) { action(); return; }
+  if (state === "over") return;
+  if (Math.abs(dx) > Math.abs(dy)) turn(Math.sign(dx), 0);
+  else turn(0, Math.sign(dy));
+});
+
+function centerText(text, y, size = 24, color = "#fff") {
+  ctx.fillStyle = color;
+  ctx.font = `bold ${size}px "Segoe UI", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.fillText(text, W / 2, y);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 점수판
+  ctx.font = "14px 'Segoe UI', sans-serif";
+  ctx.fillStyle = "#ccc";
+  ctx.textAlign = "left";
+  ctx.fillText(`점수 ${score}`, 10, 20);
+  ctx.textAlign = "right";
+  ctx.fillText(`최고 ${best}`, W - 10, 20);
+
+  // 격자 배경
+  ctx.fillStyle = "#151824";
+  for (let y = 0; y < GRID; y++)
+    for (let x = 0; x < GRID; x++)
+      if ((x + y) % 2 === 0) ctx.fillRect(x * CELL, TOP + y * CELL, CELL, CELL);
+
+  // 먹이
+  ctx.fillStyle = "#ff6b6b";
+  ctx.beginPath();
+  ctx.arc(food.x * CELL + CELL / 2, TOP + food.y * CELL + CELL / 2, CELL / 2 - 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 뱀
+  snake.forEach((s, i) => {
+    ctx.fillStyle = i === 0 ? "#b2f2bb" : "#51cf66";
+    ctx.beginPath();
+    ctx.roundRect(s.x * CELL + 1, TOP + s.y * CELL + 1, CELL - 2, CELL - 2, 5);
+    ctx.fill();
+  });
+
+  const mid = TOP + (GRID * CELL) / 2;
+  if (state !== "playing") {
+    ctx.fillStyle = "rgba(0,0,0,.5)";
+    ctx.fillRect(0, mid - 50, W, 90);
+  }
+  if (state === "ready") centerText("방향키 또는 스페이스로 시작", mid + 5, 20);
+  if (state === "paused") centerText("일시정지", mid + 5);
+  if (state === "over") {
+    centerText("게임 오버", mid - 10, 28, "#ff6b6b");
+    centerText(`점수 ${score} · 스페이스/클릭으로 다시 시작`, mid + 22, 15, "#ddd");
+  }
+}
+
+newGame();
+</script>
+</body>
+</html>

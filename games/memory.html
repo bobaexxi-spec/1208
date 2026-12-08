@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>카드 짝맞추기</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: #1b1d2a;
+    color: #eee;
+    font-family: "Segoe UI", sans-serif;
+  }
+  header {
+    width: 400px; max-width: 100%;
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  header a { color: #aaa; text-decoration: none; font-size: 15px; }
+  header a:hover { color: #fff; }
+  header h1 { margin: 0; font-size: 20px; }
+  .stats {
+    width: 400px; max-width: 100%;
+    display: flex; justify-content: space-between;
+    color: #ccc; font-size: 14px; margin-bottom: 12px;
+  }
+  .board {
+    width: 400px; max-width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+  .card {
+    aspect-ratio: 1;
+    perspective: 600px;
+    cursor: pointer;
+    border: 0; padding: 0; background: none;
+  }
+  .inner {
+    position: relative;
+    width: 100%; height: 100%;
+    transition: transform .35s;
+    transform-style: preserve-3d;
+  }
+  .card.open .inner, .card.done .inner { transform: rotateY(180deg); }
+  .face {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 10px;
+    backface-visibility: hidden;
+    font-size: clamp(28px, 9vw, 44px);
+  }
+  .back {
+    background: linear-gradient(135deg, #3b5bdb, #4dabf7);
+    box-shadow: inset 0 0 0 3px rgba(255,255,255,.15);
+  }
+  .back::after { content: "?"; color: rgba(255,255,255,.6); font-weight: bold; font-size: .7em; }
+  .front { background: #f1f3f5; transform: rotateY(180deg); }
+  .card.done .front { background: #d3f9d8; }
+  .card:hover:not(.open):not(.done) .back { filter: brightness(1.15); }
+  .msg {
+    margin-top: 16px; min-height: 60px;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+  }
+  .msg strong { color: #69db7c; font-size: 20px; }
+  button.restart {
+    padding: 8px 20px; border: 0; border-radius: 8px;
+    background: #4dabf7; color: #fff; font-size: 15px; cursor: pointer;
+  }
+  button.restart:hover { background: #339af0; }
+</style>
+</head>
+<body>
+<header><a href="../index.html">← 메뉴</a><h1>🃏 카드 짝맞추기</h1><span style="width:52px"></span></header>
+<div class="stats">
+  <span>시도 <b id="tries">0</b>회</span>
+  <span>시간 <b id="time">0</b>초</span>
+  <span>최소 시도 <b id="best">-</b></span>
+</div>
+<div class="board" id="board"></div>
+<div class="msg" id="msg"><button class="restart" onclick="newGame()">새로 섞기</button></div>
+
+<script>
+const EMOJIS = ["🍎", "🍌", "🍇", "🍓", "🍒", "🥝", "🍑", "🍍"];
+const board = document.getElementById("board");
+const triesEl = document.getElementById("tries");
+const timeEl = document.getElementById("time");
+const bestEl = document.getElementById("best");
+const msgEl = document.getElementById("msg");
+
+let first, second, lock, tries, matched, startTime, clock;
+
+function loadBest() {
+  try { return Number(localStorage.getItem("best_memory")) || 0; } catch (e) { return 0; }
+}
+bestEl.textContent = loadBest() || "-";
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function newGame() {
+  clearInterval(clock);
+  first = second = null;
+  lock = false; tries = 0; matched = 0; startTime = null;
+  triesEl.textContent = 0;
+  timeEl.textContent = 0;
+  msgEl.innerHTML = '<button class="restart" onclick="newGame()">새로 섞기</button>';
+  board.innerHTML = "";
+  for (const emoji of shuffle([...EMOJIS, ...EMOJIS])) {
+    const card = document.createElement("button");
+    card.className = "card";
+    card.dataset.emoji = emoji;
+    card.setAttribute("aria-label", "카드");
+    card.innerHTML = `<div class="inner"><div class="face back"></div><div class="face front">${emoji}</div></div>`;
+    card.addEventListener("click", () => flip(card));
+    board.appendChild(card);
+  }
+}
+
+function flip(card) {
+  if (lock || card === first || card.classList.contains("done")) return;
+
+  if (!startTime) {
+    startTime = Date.now();
+    clock = setInterval(() => {
+      timeEl.textContent = Math.floor((Date.now() - startTime) / 1000);
+    }, 250);
+  }
+
+  card.classList.add("open");
+  if (!first) { first = card; return; }
+
+  second = card;
+  tries++;
+  triesEl.textContent = tries;
+
+  if (first.dataset.emoji === second.dataset.emoji) {
+    first.classList.add("done");
+    second.classList.add("done");
+    first = second = null;
+    matched++;
+    if (matched === EMOJIS.length) finish();
+  } else {
+    lock = true;
+    setTimeout(() => {
+      first.classList.remove("open");
+      second.classList.remove("open");
+      first = second = null;
+      lock = false;
+    }, 800);
+  }
+}
+
+function finish() {
+  clearInterval(clock);
+  const secs = Math.floor((Date.now() - startTime) / 1000);
+  timeEl.textContent = secs;
+  const best = loadBest();
+  let record = "";
+  if (!best || tries < best) {
+    try { localStorage.setItem("best_memory", tries); } catch (e) {}
+    bestEl.textContent = tries;
+    record = " · 🏆 새 기록!";
+  }
+  msgEl.innerHTML = `<strong>완료! ${tries}번 시도, ${secs}초${record}</strong>
+    <button class="restart" onclick="newGame()">다시 하기</button>`;
+}
+
+newGame();
+</script>
+</body>
+</html>
